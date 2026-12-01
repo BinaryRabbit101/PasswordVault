@@ -1,0 +1,100 @@
+# Corgi Vault's TestFlight builds (docs/ios-app.md), modelled on Little Pocket Binder's
+# (OaksLab/codemagic.yaml). Started by hand from the Codemagic dashboard only: no `triggering`
+# block, because the free plan is 500 minutes a month.
+#
+# Every step starts in the clone root and does its own `cd`; artifact paths are relative to the
+# clone root. Capacitor 8 generated a Swift Package Manager project: no Podfile, no
+# `pod install`, no App.xcworkspace, so the steps build ios-app/ios/App/App.xcodeproj. Its
+# scheme `App` also builds the embedded AutoFill extension target.
+workflows:
+  ios-testflight:
+    name: iOS to TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      groups:
+        - appstore_credentials
+      vars:
+        BUNDLE_ID: com.thecorgisquad.corgivault
+        EXTENSION_BUNDLE_ID: com.thecorgisquad.corgivault.autofill
+        # The app's Apple ID from App Store Connect (App Information → Apple ID). Until it is
+        # filled in, the build number falls back to Codemagic's own count.
+        APP_STORE_APPLE_ID: ""
+      node: 22
+      xcode: "26.6"
+    scripts:
+      - name: Install the shell's packages
+        script: |
+          set -e
+          cd ios-app
+          npm ci
+      - name: Copy the Capacitor config into the native project
+        # The app loads the live vault (server.url), so there is no web build: sync only copies
+        # capacitor.config.json and the offline page, and writes CapApp-SPM/Package.swift.
+        script: |
+          set -e
+          cd ios-app
+          npx cap sync ios
+      - name: Set up signing for the app and its AutoFill extension
+        # Both bundle IDs need AutoFill Credential Provider turned on in the developer portal
+        # first, or the profiles lack the entitlement and signing fails.
+        script: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files "$EXTENSION_BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          cd ios-app/ios/App
+          xcode-project use-profiles --project App.xcodeproj
+      - name: Build number, one above Apple's latest
+        # Both targets carry CURRENT_PROJECT_VERSION; the sed sets them together (Apple rejects
+        # an extension whose version differs from its app's).
+        script: |
+          set -e
+          LATEST=""
+          if [ -n "$APP_STORE_APPLE_ID" ]; then
+            LATEST=$(app-store-connect get-latest-build-number "$APP_STORE_APPLE_ID" --platform IOS 2>/dev/null || true)
+          fi
+          if echo "$LATEST" | grep -Eq '^[0-9]+$'; then
+            NEXT=$((LATEST + 1))
+          else
+            NEXT=$BUILD_NUMBER
+          fi
+          cd ios-app/ios/App
+          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $NEXT;/g" App.xcodeproj/project.pbxproj
+          test "$(grep -c "CURRENT_PROJECT_VERSION = $NEXT;" App.xcodeproj/project.pbxproj)" -ge 4
+          echo "Build number $NEXT"
+      - name: Build the signed .ipa
+        script: |
+          set -e
+          cd ios-app/ios/App
+          xcode-project build-ipa --project App.xcodeproj --scheme App
+      - name: The signed extension is a password provider
+        # Proves the uploaded build really carries the AutoFill entitlement and the shared
+        # Keychain group, so it shows in Settings → General → AutoFill & Passwords.
+        script: |
+          set -e
+          rm -rf /tmp/cv-ipa && mkdir -p /tmp/cv-ipa
+          IPA=$(ls ios-app/ios/App/build/ios/ipa/*.ipa | head -1)
+          unzip -q "$IPA" -d /tmp/cv-ipa
+          APPEX=/tmp/cv-ipa/Payload/App.app/PlugIns/AutoFill.appex
+          test -d "$APPEX" || { echo "AutoFill.appex is not embedded in the app"; exit 1; }
+          codesign -d --entitlements - --xml "$APPEX" > /tmp/cv-ent.plist 2>/dev/null || codesign -d --entitlements :- "$APPEX" > /tmp/cv-ent.plist
+          AUTOFILL=$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.authentication-services.autofill-credential-provider' /tmp/cv-ent.plist 2>/dev/null || true)
+          GROUP=$(/usr/libexec/PlistBuddy -c 'Print :keychain-access-groups:0' /tmp/cv-ent.plist 2>/dev/null || true)
+          echo "autofill-credential-provider: $AUTOFILL"
+          echo "keychain group: $GROUP"
+          [ "$AUTOFILL" = "true" ] || { echo "The extension lacks the AutoFill Credential Provider entitlement."; exit 1; }
+          case "$GROUP" in
+            *.com.thecorgisquad.corgivault.shared) ;;
+            *) echo "The extension lacks the shared Keychain group."; exit 1 ;;
+          esac
+    artifacts:
+      - ios-app/ios/App/build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        submit_to_testflight: false

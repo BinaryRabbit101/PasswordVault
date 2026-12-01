@@ -10,6 +10,7 @@ Owner decisions, made top-down on 2026-12-01:
 | Who | Owner + Emily, each on their own account (Emily registers as Co-Owner). Emily's Apple ID: owner will send it later. |
 | Name | **Corgi Vault** (under the icon and in Settings → General → AutoFill & Passwords). |
 | Distribution | TestFlight **internal testers only** — never App Store, no Beta App Review. Builds expire after 90 days → reminder to rebuild. |
+| The picker's list | Tapping a row fills it. Each row also has **copy-username on the left edge and copy-password on the right edge** (the web app's quick-copy icon). Copying keeps the sheet open and shows a one-line "Password copied" **at the top** of the sheet. The clipboard is local-only (no Handoff) and expires after 30 s, like the web's clipboard clear. Copy-password fetches the password live; the list never carries passwords. |
 
 ## Shape
 
@@ -23,9 +24,73 @@ Owner decisions, made top-down on 2026-12-01:
   app's networking rejects the mini-PC's current self-signed cert.
 - Tailscale must be connected on the phone (it can connect on demand).
 
+## Build (first cut, 2026-12-01)
+
+| Piece | Where |
+|---|---|
+| Capacitor shell | `ios-app/` (not `app/`: that's Laravel's). `server.url` = `https://minipc.jackal-hippocampus.ts.net:449/vault`; `www/offline.html` shows when the host can't be reached ("Is Tailscale connected?"). No web build. |
+| Bundle IDs | app `com.thecorgisquad.corgivault`, extension `com.thecorgisquad.corgivault.autofill`. Never change once a build reaches TestFlight. iPhone only, portrait, iOS 17+. |
+| Native plugin | `ios-app/ios/App/App/CorgiVaultPlugin.swift` (`CorgiVault.saveKey / status / forgetKey`), registered by `AppViewController`. |
+| Shared code (both targets) | `ios-app/ios/App/Shared/`: `VaultConfig` (host, 30 s clipboard), `KeyStore` (Keychain), `VaultAPI`, `IdentitySync`. |
+| Extension | `ios-app/ios/App/AutoFill/`: `CredentialProviderViewController` + `CredentialListViewController`. |
+| Cloud build | `codemagic.yaml` → `ios-testflight`, started by hand. |
+| Server API | `routes/api.php` → `api.autofill.*`, `App\Http\Controllers\Api\AutofillController`, auth by `App\Http\Middleware\AuthenticateApiToken`. |
+
+### How the device key reaches the extension
+
+1. Sign in to the vault inside Corgi Vault (password + 2FA; passkeys don't work inside an
+   app's web view).
+2. **Settings → Phone**: generate the device key if there isn't one, then tap
+   **Use on this iPhone** (only shown inside the app — `resources/js/lib/nativeApp.ts`
+   detects the Capacitor bridge).
+3. The page calls the native plugin through the bridge (`nativePromise('CorgiVault',
+   'saveKey', {key})`). The app first proves the key against `/api/autofill/identities`,
+   then stores it in the Keychain group `<TeamID>.com.thecorgisquad.corgivault.shared`, which
+   both the app and the extension list in `keychain-access-groups`. No App Group needed.
+4. It registers the logins with iOS straight away, and again every time the app comes to the
+   front, so new items appear in the QuickType bar.
+5. Turn on **Settings → General → AutoFill & Passwords → Corgi Vault**. Its configuration
+   screen refreshes the list once more and says how many logins it registered.
+
+The app uses the same device key as the Vault Lookup Shortcut: rolling it in Settings → Phone
+means tapping **Use on this iPhone** again.
+
+### Server API (`X-Api-Token: <device key>`; `X-Device-Token` / Bearer still accepted)
+
+| Call | Returns |
+|---|---|
+| `GET /api/autofill/identities` | `{identities: [{id, name, username, urls[], domains[], has_password, has_totp}]}` — never a password or TOTP secret |
+| `GET /api/autofill/search?url[]=…&domain[]=…` | `{matches: [...same shape]}`, items sharing a registrable domain with any given site |
+| `GET /api/autofill/items/{id}` | `{id, name, username, password, totp, totp_expires_in}` — the only call with a password |
+
+All three are throttled (60/min), scoped to the vaults the key's owner belongs to, sent
+`Cache-Control: no-store`, and only reachable from `ALLOWED_CIDRS` (Tailscale) like the rest
+of the site. The fill key does not unlock them.
+
+### One-time codes
+
+The extension answers iOS 18's one-time-code requests (`prepareOneTimeCodeCredentialList`,
+`ASOneTimeCodeCredential`) from the item's TOTP field, behind the Swift condition
+`CORGI_OTP` on the AutoFill target. It is written blind (no Mac here): if that part ever
+fails to compile on Codemagic, remove `CORGI_OTP` from the AutoFill target's
+`SWIFT_ACTIVE_COMPILATION_CONDITIONS` in `project.pbxproj` and `ProvidesOneTimeCodes` from
+`AutoFill/Info.plist`, and passwords keep working. One-time-code identities are not
+registered with iOS yet (only passwords are), so codes come from the picker, not the
+QuickType bar. Passkeys: later.
+
+### What the mini-PC needs
+
+- A real Tailscale certificate for `minipc.jackal-hippocampus.ts.net` served on :449, with
+  that name in nginx `server_name`.
+- `.env`: `ALLOWED_CIDRS` must include `100.64.0.0/10` (Tailscale). No other key has to
+  change: `SESSION_DOMAIN=null` gives a host-only cookie that works on any hostname, there is
+  no Sanctum/stateful-domain list, and request URLs follow the request's host. Leave
+  `APP_URL` alone unless passkeys should move to the Tailscale name: Fortify derives the
+  passkey relying-party ID from it, so changing it orphans passkeys made under the old one.
+
 ## Open (decide during the build)
 
-- Bundle ID (proposal `com.thecorgisquad.corgivault`), icon.
-- Whether the extension also registers credential identities with iOS so suggestions
-  appear before you open the picker (needs a periodic list of item name + domain + username,
-  no passwords, on the phone).
+- ~~Bundle ID~~ `com.thecorgisquad.corgivault` (first cut). Icon: placeholder (the PWA's lock
+  at 1024 px) until the owner picks one.
+- ~~Register credential identities?~~ Yes in the first cut: name + username + domain, no
+  passwords, refreshed on every app foreground. Owner can veto.
