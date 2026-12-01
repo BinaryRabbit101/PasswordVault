@@ -10,6 +10,9 @@ const config: CapacitorConfig = {
     server: {
         url: 'https://minipc.jackal-hippocampus.ts.net:449/vault',
         errorPath: 'offline.html',
+        // Capacitor treats any address that doesn't start with `url` (…/vault) as external and
+        // hands it to Safari, so /login, /settings etc. need the whole host allowed.
+        allowNavigation: ['minipc.jackal-hippocampus.ts.net'],
     },
     ios: {
         contentInset: 'never',
