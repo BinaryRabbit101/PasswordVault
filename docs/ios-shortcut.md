@@ -41,7 +41,8 @@ Open **Shortcuts → + → New Shortcut**, add these actions in order:
 2. **URL** — `https://<your-tailnet-host>/api/lookup?url=[Shortcut Input]`
    (insert the magic variable for Shortcut Input into the query string).
 3. **Get Contents of URL** — Method: `GET`; Headers:
-   `X-Device-Token` = *your token*.
+   `X-Api-Token` = *your token*. (The older `X-Device-Token` name still works
+   for now; switch to `X-Api-Token`, the estate-wide header.)
 4. **Get Dictionary Value** — key `matches`.
 5. **Repeat with Each** *(optional when you expect a single match)* →
    **Choose from List** — pick the match by `name`.

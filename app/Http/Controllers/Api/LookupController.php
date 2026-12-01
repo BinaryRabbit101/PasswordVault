@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\AuthenticateApiToken;
 use App\Models\Item;
 use App\Models\User;
 use App\Models\Vault;
@@ -19,8 +20,8 @@ use Illuminate\Support\Str;
  *
  * Two token flavours, both minted via `php artisan vault:token`:
  *
- *  - device_token (X-Device-Token / Bearer): used by the Shortcut's native
- *    networking. Searches by the caller-supplied ?url= / ?q=.
+ *  - device_token (X-Api-Token, or the older X-Device-Token / Bearer): used
+ *    by the Shortcut's native networking. Searches by the caller-supplied ?url= / ?q=.
  *
  *  - fill_token (`--fill`, passed as ?token=): embedded in a web page by the
  *    filler. It has higher exposure, so it is Origin-scoped — it ignores any
@@ -35,9 +36,7 @@ class LookupController extends Controller
 {
     public function __invoke(Request $request): JsonResponse
     {
-        $token = $request->header('X-Device-Token')
-            ?? $request->bearerToken()
-            ?? $request->query('token');
+        $token = AuthenticateApiToken::tokenFrom($request) ?? $request->query('token');
 
         if (! is_string($token) || $token === '') {
             return response()->json(['message' => 'Missing token.'], 401);

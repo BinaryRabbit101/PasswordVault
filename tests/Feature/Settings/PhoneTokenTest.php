@@ -15,6 +15,7 @@ test('the phone page lists both keys, empty until generated', function () {
             ->has('phone.keys', 2)
             ->where('phone.keys.0.kind', 'device_token')
             ->where('phone.keys.0.token', null)
+            ->where('phone.keys.0.header', 'X-Api-Token')
             ->where('phone.keys.1.kind', 'fill_token')
             ->where('phone.keys.1.token', null)
         );

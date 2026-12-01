@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { Form, Head } from '@inertiajs/vue3';
-import { Check, Copy, RefreshCw, Smartphone, Trash2 } from '@lucide/vue';
+import {
+    Check,
+    Copy,
+    KeyRound,
+    RefreshCw,
+    Smartphone,
+    Trash2,
+} from '@lucide/vue';
 import { ref } from 'vue';
 import PhoneController from '@/actions/App/Http/Controllers/Settings/PhoneController';
 import Heading from '@/components/Heading.vue';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
+import { giveKeyToApp, isNativeApp } from '@/lib/nativeApp';
 import { edit } from '@/routes/phone';
 
 type PhoneKey = {
@@ -74,9 +82,39 @@ function confirmRevoke(key: PhoneKey): boolean {
     );
 }
 
+// Inside the Corgi Vault iPhone app the device key can be handed straight to
+// the app's AutoFill extension instead of copied and pasted.
+const inApp = isNativeApp();
+const appStatus = ref<{ ok: boolean; message: string } | null>(null);
+const handingOver = ref(false);
+
+async function useOnThisIphone(key: PhoneKey): Promise<void> {
+    if (!key.token || handingOver.value) {
+        return;
+    }
+
+    handingOver.value = true;
+    appStatus.value = null;
+
+    try {
+        const registered = await giveKeyToApp(key.token);
+        appStatus.value = {
+            ok: true,
+            message: `This iPhone can fill passwords now (${registered} logins). Turn on Corgi Vault in Settings → General → AutoFill & Passwords if you haven't yet.`,
+        };
+    } catch (error) {
+        appStatus.value = {
+            ok: false,
+            message: `Couldn't hand the key to the app: ${error instanceof Error ? error.message : 'unknown error'}`,
+        };
+    } finally {
+        handingOver.value = false;
+    }
+}
+
 const blurb: Record<PhoneKey['kind'], string> = {
     device_token:
-        'For the Vault Lookup Shortcut: Get Contents of URL with this key as the header. It can search any of your vaults by URL, so treat it like a password.',
+        'For the Corgi Vault iPhone app and the Vault Lookup Shortcut (sent as the X-Api-Token header). It can read any of your vaults, so treat it like a password.',
     fill_token:
         'For the in-page filler script (FILL_TOKEN in the bookmarklet). It only ever answers for the page it runs on, so a leak exposes one login, not the vault — but roll it anyway.',
 };
@@ -167,6 +205,38 @@ const blurb: Record<PhoneKey['kind'], string> = {
             >
                 No {{ key.label.toLowerCase() }} yet.
             </p>
+
+            <div
+                v-if="inApp && key.kind === 'device_token'"
+                class="space-y-2"
+                data-test="use-on-iphone-panel"
+            >
+                <Button
+                    v-if="key.token"
+                    type="button"
+                    :disabled="handingOver"
+                    data-test="use-on-iphone"
+                    @click="useOnThisIphone(key)"
+                >
+                    <KeyRound />
+                    Use on this iPhone
+                </Button>
+                <p v-else class="text-sm text-muted-foreground">
+                    Generate a device key, then tap Use on this iPhone.
+                </p>
+                <p
+                    v-if="appStatus"
+                    class="text-sm"
+                    :class="
+                        appStatus.ok
+                            ? 'text-green-700 dark:text-green-400'
+                            : 'text-destructive'
+                    "
+                    data-test="use-on-iphone-status"
+                >
+                    {{ appStatus.message }}
+                </p>
+            </div>
 
             <div class="flex flex-wrap gap-2">
                 <Form

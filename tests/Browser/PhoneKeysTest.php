@@ -59,3 +59,49 @@ test('revoking a key clears it', function () {
 
     expect($user->fresh()->device_token)->toBeNull();
 });
+
+test('the device key is labelled X-Api-Token and the app button stays hidden in a browser', function () {
+    $user = User::factory()->create();
+    $user->regeneratePhoneToken('device_token');
+
+    $this->browse(function (Browser $browser) use ($user) {
+        $browser->loginAs($user)
+            ->visit('/settings/phone')
+            ->waitFor('@token-device_token')
+            ->assertSee('Header X-Api-Token')
+            ->assertMissing('@use-on-iphone-panel');
+    });
+});
+
+test('inside the iPhone app the device key is handed to the app', function () {
+    $user = User::factory()->create();
+    $user->regeneratePhoneToken('device_token');
+    $token = $user->fresh()->device_token;
+
+    $this->browse(function (Browser $browser) use ($user, $token) {
+        $browser->loginAs($user)
+            ->visit('/settings/profile')
+            ->waitFor('a[href$="/settings/phone"]');
+
+        // Stand in for the Capacitor bridge the app injects, then reach the
+        // page by an in-app (Inertia) visit so the page sees it on mount.
+        $browser->script(<<<'JS'
+            window.__handedKey = null;
+            window.Capacitor = {
+                isNativePlatform: () => true,
+                nativePromise: async (plugin, method, options) => {
+                    window.__handedKey = plugin + '.' + method + ':' + options.key;
+                    return { registered: 3 };
+                },
+            };
+        JS);
+
+        $browser->click('a[href$="/settings/phone"]')
+            ->waitFor('@use-on-iphone')
+            ->click('@use-on-iphone')
+            ->waitFor('@use-on-iphone-status')
+            ->assertSeeIn('@use-on-iphone-status', '3 logins');
+
+        expect($browser->script('return window.__handedKey')[0])->toBe("CorgiVault.saveKey:{$token}");
+    });
+});

@@ -4,6 +4,7 @@ import { Bell } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import { Button } from '@/components/ui/button';
 import { usePush } from '@/composables/usePush';
+import { isNativeApp } from '@/lib/nativeApp';
 
 /**
  * Estate standard §6: the notification grant sits at the top of the page.
@@ -39,7 +40,9 @@ const isStandalone =
 const needsInstall = isIos && !isStandalone && !('PushManager' in window);
 
 const mode = computed<'install' | 'blocked' | 'ask' | null>(() => {
-    if (!page.props.auth?.user || snoozed.value) {
+    // The Corgi Vault iPhone app's web view has no web push and can't be
+    // installed to the home screen, so neither prompt applies there.
+    if (!page.props.auth?.user || snoozed.value || isNativeApp()) {
         return null;
     }
 

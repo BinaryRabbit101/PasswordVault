@@ -36,7 +36,7 @@ class PhoneController extends Controller
                         'kind' => 'device_token',
                         'label' => self::LABELS['device_token'],
                         'token' => $user->device_token,
-                        'header' => 'X-Device-Token',
+                        'header' => 'X-Api-Token',
                     ],
                     [
                         'kind' => 'fill_token',

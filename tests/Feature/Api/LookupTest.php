@@ -172,3 +172,17 @@ test('lookup matches any website field, not just the first', function () {
         ->assertJsonCount(1, 'matches')
         ->assertJsonPath('matches.0.url', 'https://discord.com/developers');
 });
+
+test('lookup accepts the estate X-Api-Token header', function () {
+    $user = User::factory()->create();
+    $user->forceFill(['device_token' => str_repeat('k', 48)])->save();
+
+    Item::factory()->login(url: 'https://example.com', username: 'jane')->create([
+        'vault_id' => $user->personalVault()->id,
+        'name' => 'Example',
+    ]);
+
+    $this->getJson('/api/lookup?url=https://example.com', ['X-Api-Token' => str_repeat('k', 48)])
+        ->assertOk()
+        ->assertJsonPath('matches.0.username', 'jane');
+});
