@@ -6,7 +6,14 @@ import { cn } from "@/lib/utils"
 
 import 'vue-sonner/style.css';
 
-const props = defineProps<ToasterProps>()
+// Toasts sit at the top: the item sheet slides up from the bottom, and a toast
+// there covered its Save / Edit buttons. The app draws under the iPhone status
+// bar (black-translucent), so the top offset clears the safe area.
+const props = withDefaults(defineProps<ToasterProps>(), {
+  position: 'top-center',
+  offset: () => ({ top: 'calc(env(safe-area-inset-top) + 12px)' }),
+  mobileOffset: () => ({ top: 'calc(env(safe-area-inset-top) + 12px)' }),
+})
 </script>
 
 <template>

@@ -166,3 +166,35 @@ test('every field has a copy button on its left, and its value is plain selectab
             ->waitForText('Username copied');
     });
 });
+
+test('a copy toast shows at the top of a phone screen, clear of the sheet buttons', function () {
+    $user = User::factory()->create();
+    $item = loginItemFor($user);
+
+    $this->browse(function (Browser $browser) use ($user, $item) {
+        $browser->loginAs($user);
+        $this->emulateMobileViewport($browser);
+        $browser->visit('/vault');
+
+        $this->openItem($browser, $item)
+            ->click('@view-field-1 @view-field-copy')
+            ->waitFor('[data-sonner-toast][data-mounted="true"]')
+            ->pause(600); // let the slide-in finish before measuring
+
+        $layout = $browser->script(<<<'JS'
+            const toast = document.querySelector('[data-sonner-toast]').getBoundingClientRect();
+            const edit = document.querySelector('[data-test="item-edit"]').getBoundingClientRect();
+            return {
+                toastTop: toast.top,
+                toastBottom: toast.bottom,
+                viewport: window.innerHeight,
+                overlapsEdit: !(toast.bottom <= edit.top || toast.top >= edit.bottom
+                    || toast.right <= edit.left || toast.left >= edit.right),
+            };
+        JS)[0];
+
+        expect($layout['toastBottom'])->toBeLessThan($layout['viewport'] / 2)
+            ->and($layout['toastTop'])->toBeGreaterThanOrEqual(0)
+            ->and($layout['overlapsEdit'])->toBeFalse();
+    });
+});
