@@ -102,3 +102,34 @@ test('quick-copy buttons are captioned with the name of the field they copy', fu
             ->waitForText('API token copied');
     });
 });
+
+test('on a phone the sidebar closes after tapping a link in it', function () {
+    $user = User::factory()->create();
+
+    $this->browse(function (Browser $browser) use ($user) {
+        $browser->loginAs($user);
+        $this->emulateMobileViewport($browser);
+        $browser->visit('/vault');
+
+        $this->settle($browser)
+            ->click('[data-sidebar="trigger"]')
+            ->waitFor('[data-mobile="true"]')
+            ->clickLink('Import & export')
+            ->waitForLocation('/vault/import')
+            ->waitUntilMissing('[data-mobile="true"]');
+    });
+});
+
+test('the page asks to draw under the iPhone status bar so the header can pad below it', function () {
+    $user = User::factory()->create();
+
+    $this->browse(function (Browser $browser) use ($user) {
+        $browser->loginAs($user)->visit('/vault');
+
+        $viewport = $browser->script("return document.querySelector('meta[name=viewport]').content")[0];
+        $padding = $browser->script("return getComputedStyle(document.querySelector('header')).boxSizing")[0];
+
+        expect($viewport)->toContain('viewport-fit=cover')
+            ->and($padding)->toBe('content-box');
+    });
+});
