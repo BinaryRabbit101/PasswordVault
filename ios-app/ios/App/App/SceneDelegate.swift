@@ -12,9 +12,23 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+
+        // Cold launch from a 2FA setup link: keep the code; AppViewController opens the page
+        // once it is on screen.
+        for context in connectionOptions.urlContexts {
+            CorgiVaultPlugin.handle(url: context.url)
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+        // Already running: a 2FA setup link opens the setup page straight away.
+        var gotCode = false
+        for context in URLContexts where CorgiVaultPlugin.handle(url: context.url) {
+            gotCode = true
+        }
+        if gotCode {
+            CorgiVaultPlugin.openSetupPage(in: window?.rootViewController)
+        }
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }
 

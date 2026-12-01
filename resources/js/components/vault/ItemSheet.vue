@@ -51,6 +51,8 @@ const props = defineProps<{
     item: VaultItem | null;
     vaults: VaultSummary[];
     clipboardClearSeconds: number;
+    /** A new item opens with these values instead of the Login template. */
+    prefill?: { name: string; fields: ItemField[] } | null;
 }>();
 
 const emit = defineEmits<{
@@ -226,7 +228,17 @@ watch(
         } else {
             editing.value = true;
             form.vault_id = props.vaults[0]?.id ?? null;
-            applyTemplate(TEMPLATES[0].name);
+
+            if (props.prefill) {
+                template.value = 'Blank';
+                form.name = props.prefill.name;
+                form.fields = props.prefill.fields.map((field) => ({
+                    ...field,
+                    key: nextKey++,
+                }));
+            } else {
+                applyTemplate(TEMPLATES[0].name);
+            }
         }
     },
 );

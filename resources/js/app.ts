@@ -1,9 +1,10 @@
-import { createInertiaApp } from '@inertiajs/vue3';
+import { createInertiaApp, router } from '@inertiajs/vue3';
 import { initializeTheme } from '@/composables/useAppearance';
 import AppLayout from '@/layouts/AppLayout.vue';
 import AuthLayout from '@/layouts/AuthLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
 import { initializeFlashToast } from '@/lib/flashToast';
+import { hasPendingCode, isNativeApp } from '@/lib/nativeApp';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
@@ -33,6 +34,27 @@ initializeTheme();
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
         navigator.serviceWorker.register('/serviceworker.js').catch(() => {});
+    });
+}
+
+// Corgi Vault app: a 2FA setup link opened it. The app normally navigates to the setup page
+// itself; this catches a cold launch where the vault list loaded first. The secret stays in
+// the app until that page collects it.
+if (isNativeApp()) {
+    const openSetupIfWaiting = async () => {
+        if (
+            !window.location.pathname.endsWith('/vault/codes/setup') &&
+            (await hasPendingCode())
+        ) {
+            router.visit('/vault/codes/setup');
+        }
+    };
+
+    window.addEventListener('load', () => void openSetupIfWaiting());
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            void openSetupIfWaiting();
+        }
     });
 }
 

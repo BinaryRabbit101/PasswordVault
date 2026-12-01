@@ -11,6 +11,7 @@ Owner decisions, made top-down on 2026-12-01:
 | Name | **Corgi Vault** (under the icon and in Settings → General → AutoFill & Passwords). |
 | Distribution | TestFlight **internal testers only** — never App Store, no Beta App Review. Builds expire after 90 days → reminder to rebuild. |
 | The picker's list | Tapping a row fills it. Each row also has **copy-username on the left edge and copy-password on the right edge** (the web app's quick-copy icon). Copying keeps the sheet open and shows a one-line "Password copied" **at the top** of the sheet. The clipboard is local-only (no Handoff) and expires after 30 s, like the web's clipboard clear. Copy-password fetches the password live; the list never carries passwords. |
+| Set up codes in | Scanning a 2FA setup QR code or tapping an `otpauth://` link opens Corgi Vault. It lists the vault logins for that site (issuer / label domain, same registrable-domain match as AutoFill search); tapping one adds the code to it. No match, or **New item**: a new item opens prefilled (name = issuer, username = account, website if the issuer is a domain, one-time code). Owner saves. Time-based codes only; `otpauth-migration://` (Google Authenticator export, a protobuf blob) is not handled. |
 
 ## Shape
 
@@ -54,6 +55,14 @@ Owner decisions, made top-down on 2026-12-01:
 
 The app uses the same device key as the Vault Lookup Shortcut: rolling it in Settings → Phone
 means tapping **Use on this iPhone** again.
+
+### How "Set up codes in" works
+
+1. `Info.plist` registers the `otpauth` URL scheme. `SceneDelegate` hands every incoming URL to `CorgiVaultPlugin.handle(url:)` (warm: `scene(_:openURLContexts:)`; cold: `connectionOptions.urlContexts` in `willConnectTo`). The raw link is kept in a static in memory only.
+2. Warm: the web view is pointed at `/vault/codes/setup` straight away. Cold: `AppViewController.viewDidAppear` does it; the site's `app.ts` also asks the plugin (`hasPendingCode`) on load and whenever the page becomes visible, and navigates there if a code is waiting, so the cold path doesn't depend on Capacitor's load order.
+3. **The secret is never in a URL** (nginx logs them). `/vault/codes/setup` calls `takePendingCode` over the bridge (returns `{uri}` once, then clears it), parses it in the browser (`resources/js/lib/otpauth.ts`), and asks `GET /vault/codes/matches?domain[]=…&name=…` for logins to offer (no secrets in that response). The code is saved in a request body: tapping a login fetches the item's fields, sets/adds its one-time-code field and sends the ordinary `PUT /items/{id}`; **New item** opens the ordinary new-item sheet prefilled (`ItemSheet`'s `prefill` prop), which `POST /items`.
+4. The existing one-time-code field holds the **base32 secret** only (the server reduces an `otpauth://` link to its `secret`), so that is what is stored. The field generates SHA-1 / 6 digits / 30 s; a setup link asking for anything else shows a warning. An item that already has a one-time-code field gets it replaced after a confirm; the old secret stays in the field's history.
+5. Opened outside the app, or with nothing pending, the page just says to open a 2FA setup QR code or link on the iPhone and pick Corgi Vault.
 
 ### Server API (`X-Api-Token: <device key>`; `X-Device-Token` / Bearer still accepted)
 

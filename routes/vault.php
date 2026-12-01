@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\PushSubscriptionController;
+use App\Http\Controllers\Vault\CodeSetupController;
 use App\Http\Controllers\Vault\ExportController;
 use App\Http\Controllers\Vault\FillStageController;
 use App\Http\Controllers\Vault\ImportController;
@@ -20,6 +21,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('vault/export', [ExportController::class, 'download'])
         ->middleware(RequirePassword::class)
         ->name('vault.export');
+
+    Route::get('vault/codes/setup', [CodeSetupController::class, 'show'])->name('vault.codes.setup');
+    Route::get('vault/codes/matches', [CodeSetupController::class, 'matches'])->name('vault.codes.matches');
 
     Route::post('items', [ItemController::class, 'store'])->name('items.store');
     Route::put('items/{item}', [ItemController::class, 'update'])->name('items.update');
