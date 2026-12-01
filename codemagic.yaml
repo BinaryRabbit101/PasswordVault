@@ -19,7 +19,7 @@ workflows:
         EXTENSION_BUNDLE_ID: com.thecorgisquad.corgivault.autofill
         # The app's Apple ID from App Store Connect (App Information → Apple ID). Until it is
         # filled in, the build number falls back to Codemagic's own count.
-        APP_STORE_APPLE_ID: ""
+        APP_STORE_APPLE_ID: "6841612380"
       node: 22
       xcode: "26.6"
     scripts:
