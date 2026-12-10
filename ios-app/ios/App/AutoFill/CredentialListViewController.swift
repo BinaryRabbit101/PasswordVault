@@ -161,7 +161,15 @@ final class CredentialListViewController: UIViewController, UITableViewDataSourc
     // MARK: - Edit
 
     private func edit(_ identity: VaultIdentity) {
-        let editor = EditLoginViewController(id: identity.id, name: identity.name)
+        let editor = EditLoginViewController(id: identity.id, name: identity.name, canFill: mode == .password)
+        editor.onSavedAndFill = { [weak self] in
+            guard let self = self else { return }
+            IdentitySync.refreshQuietly()
+            // Back on the list first, so a failed fill can say why.
+            self.navigationController?.popViewController(animated: true)
+            self.load()
+            self.pick(identity)
+        }
         editor.onSaved = { [weak self] in
             guard let self = self else { return }
             self.navigationController?.popViewController(animated: true)

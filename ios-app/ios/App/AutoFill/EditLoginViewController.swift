@@ -4,8 +4,11 @@ import UIKit
 /// leaving the sheet. Adding, removing and reordering fields stays in the app.
 final class EditLoginViewController: UITableViewController {
     var onSaved: (() -> Void)?
+    var onSavedAndFill: (() -> Void)?
 
     private let id: Int
+    private let canFill: Bool
+    private let fillButton = UIButton(configuration: .filled())
     private var originalName: String
     private var nameValue: String
     private var fields: [VaultEditableLogin.Field] = []
@@ -17,8 +20,9 @@ final class EditLoginViewController: UITableViewController {
 
     private var isDirty: Bool { nameValue != originalName || !changed.isEmpty }
 
-    init(id: Int, name: String) {
+    init(id: Int, name: String, canFill: Bool) {
         self.id = id
+        self.canFill = canFill
         self.originalName = name
         self.nameValue = name
         super.init(style: .insetGrouped)
@@ -41,9 +45,23 @@ final class EditLoginViewController: UITableViewController {
             self?.cancel()
         })
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", primaryAction: UIAction { [weak self] _ in
-            self?.save()
+            self?.save(thenFill: false)
         })
         navigationItem.rightBarButtonItem?.isEnabled = false
+
+        if canFill {
+            fillButton.configuration?.title = "Save and fill"
+            fillButton.configuration?.buttonSize = .large
+            fillButton.isEnabled = false
+            fillButton.addAction(UIAction { [weak self] _ in self?.save(thenFill: true) }, for: .primaryActionTriggered)
+            let footer = UIView(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 90))
+            footer.autoresizingMask = .flexibleWidth
+            fillButton.frame = footer.bounds.insetBy(dx: 20, dy: 18)
+            fillButton.autoresizingMask = .flexibleWidth
+            footer.addSubview(fillButton)
+            footer.isHidden = true // until the login has loaded
+            tableView.tableFooterView = footer
+        }
 
         spinner.hidesWhenStopped = true
         tableView.backgroundView = spinner
@@ -61,6 +79,7 @@ final class EditLoginViewController: UITableViewController {
                 buildCells()
                 spinner.stopAnimating()
                 tableView.reloadData()
+                tableView.tableFooterView?.isHidden = false
             } catch {
                 spinner.stopAnimating()
                 let alert = UIAlertController(title: nil, message: error.localizedDescription, preferredStyle: .alert)
@@ -96,6 +115,7 @@ final class EditLoginViewController: UITableViewController {
             } else {
                 let cell = EditFieldCell(type: field.type, value: field.value ?? "", label: field.label)
                 cell.onChange = onChange
+                cell.onResize = { [weak self] in self?.tableView.performBatchUpdates(nil) }
                 cells.append(cell)
             }
         }
@@ -104,6 +124,7 @@ final class EditLoginViewController: UITableViewController {
     private func updateSave() {
         let hasName = !nameValue.trimmingCharacters(in: .whitespaces).isEmpty
         navigationItem.rightBarButtonItem?.isEnabled = isDirty && hasName
+        fillButton.isEnabled = isDirty && hasName
     }
 
     private func cancel() {
@@ -120,13 +141,13 @@ final class EditLoginViewController: UITableViewController {
         present(alert, animated: true)
     }
 
-    private func save() {
+    private func save(thenFill: Bool) {
         view.endEditing(true)
         setBusy(true)
         Task {
             do {
                 try await VaultAPI.save(id: id, name: nameValue == originalName ? nil : nameValue, values: changed)
-                onSaved?()
+                if thenFill { onSavedAndFill?() } else { onSaved?() }
             } catch {
                 setBusy(false)
                 let alert = UIAlertController(title: "Not saved", message: error.localizedDescription, preferredStyle: .alert)
@@ -137,6 +158,7 @@ final class EditLoginViewController: UITableViewController {
     }
 
     private func setBusy(_ busy: Bool) {
+        fillButton.isEnabled = !busy
         tableView.isUserInteractionEnabled = !busy
         navigationItem.leftBarButtonItem?.isEnabled = !busy
         navigationItem.rightBarButtonItem?.isEnabled = !busy
@@ -162,11 +184,15 @@ final class EditLoginViewController: UITableViewController {
 }
 
 /// A one-line value. Passwords and code secrets start hidden; the eye, or typing, shows them.
+/// A password also has the generator: the wand makes a new one and opens its options.
 final class EditFieldCell: UITableViewCell, UITextFieldDelegate {
     var onChange: ((String) -> Void)?
+    var onResize: (() -> Void)?
 
     private let textField = UITextField()
     private let eyeButton = UIButton(type: .system)
+    private let wandButton = UIButton(type: .system)
+    private let generator = GeneratorPanel()
 
     init(type: String, value: String, label: String) {
         super.init(style: .default, reuseIdentifier: nil)
@@ -207,8 +233,28 @@ final class EditFieldCell: UITableViewCell, UITextFieldDelegate {
         eyeButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
         updateEye()
 
-        let row = UIStackView(arrangedSubviews: [textField, eyeButton])
-        row.spacing = 4
+        wandButton.isHidden = type != "password"
+        wandButton.setImage(UIImage(systemName: "wand.and.stars"), for: .normal)
+        wandButton.accessibilityLabel = "Generate password"
+        wandButton.addAction(UIAction { [weak self] _ in self?.toggleGenerator() }, for: .primaryActionTriggered)
+        wandButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+
+        generator.isHidden = true
+        generator.onPassword = { [weak self] password in
+            guard let self = self else { return }
+            self.textField.isSecureTextEntry = false
+            self.textField.text = password
+            self.updateEye()
+            self.onChange?(password)
+        }
+
+        let fieldRow = UIStackView(arrangedSubviews: [textField, eyeButton, wandButton])
+        fieldRow.spacing = 4
+        fieldRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+
+        let row = UIStackView(arrangedSubviews: [fieldRow, generator])
+        row.axis = .vertical
+        row.spacing = 8
         row.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(row)
         NSLayoutConstraint.activate([
@@ -216,12 +262,18 @@ final class EditFieldCell: UITableViewCell, UITextFieldDelegate {
             row.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
             row.leadingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.leadingAnchor),
             row.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
-            row.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
         ])
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
+    }
+
+    private func toggleGenerator() {
+        textField.resignFirstResponder()
+        generator.isHidden.toggle()
+        if !generator.isHidden { generator.generate() }
+        onResize?()
     }
 
     private func updateEye() {
@@ -240,6 +292,105 @@ final class EditFieldCell: UITableViewCell, UITextFieldDelegate {
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         textField.resignFirstResponder()
         return true
+    }
+}
+
+/// The web generator's twin (resources/js/composables/useGenerator.ts): same sets, same
+/// defaults. Every change puts a fresh password straight into the field above it.
+final class GeneratorPanel: UIStackView {
+    var onPassword: ((String) -> Void)?
+
+    private static let sets: [(title: String, characters: [Character])] = [
+        (title: "A-Z", characters: Array("ABCDEFGHJKLMNPQRSTUVWXYZ")),
+        (title: "a-z", characters: Array("abcdefghijkmnopqrstuvwxyz")),
+        (title: "0-9", characters: Array("23456789")),
+        (title: "!@#", characters: Array("!@#$%^&*()-_=+[]{};:,.?")),
+    ]
+
+    private let lengthLabel = UILabel()
+    private let slider = UISlider()
+    private var setButtons: [UIButton] = []
+    private var length = 20
+
+    init() {
+        super.init(frame: .zero)
+        axis = .vertical
+        spacing = 10
+        isLayoutMarginsRelativeArrangement = true
+        layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
+
+        lengthLabel.font = .preferredFont(forTextStyle: .subheadline)
+        lengthLabel.setContentHuggingPriority(.required, for: .horizontal)
+        lengthLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        slider.minimumValue = 8
+        slider.maximumValue = 64
+        slider.value = Float(length)
+        slider.accessibilityLabel = "Password length"
+        slider.addAction(UIAction { [weak self] _ in
+            guard let self = self else { return }
+            let wanted = Int(self.slider.value.rounded())
+            guard wanted != self.length else { return }
+            self.length = wanted
+            self.updateLength()
+            self.generate()
+        }, for: .valueChanged)
+
+        let again = UIButton(type: .system)
+        again.setImage(UIImage(systemName: "arrow.clockwise"), for: .normal)
+        again.accessibilityLabel = "New password"
+        again.addAction(UIAction { [weak self] _ in self?.generate() }, for: .primaryActionTriggered)
+        again.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        again.heightAnchor.constraint(equalToConstant: 44).isActive = true
+
+        let lengthRow = UIStackView(arrangedSubviews: [lengthLabel, slider, again])
+        lengthRow.spacing = 10
+        lengthRow.alignment = .center
+        addArrangedSubview(lengthRow)
+
+        for set in GeneratorPanel.sets {
+            let button = UIButton(type: .system)
+            button.isSelected = true
+            button.configurationUpdateHandler = { button in
+                var style: UIButton.Configuration = button.isSelected ? .filled() : .gray()
+                style.title = set.title
+                button.configuration = style
+            }
+            button.addAction(UIAction { [weak self, weak button] _ in
+                guard let self = self, let button = button else { return }
+                button.isSelected.toggle()
+                // A password needs at least one set.
+                if !self.setButtons.contains(where: { $0.isSelected }) { button.isSelected = true }
+                self.generate()
+            }, for: .primaryActionTriggered)
+            setButtons.append(button)
+        }
+        let setRow = UIStackView(arrangedSubviews: setButtons)
+        setRow.spacing = 8
+        setRow.distribution = .fillEqually
+        addArrangedSubview(setRow)
+        updateLength()
+    }
+
+    required init(coder: NSCoder) {
+        fatalError("init(coder:) is not used")
+    }
+
+    func generate() {
+        // Swift's default generator is cryptographically secure on iOS.
+        let pools = zip(GeneratorPanel.sets, setButtons).filter { $0.1.isSelected }.map { $0.0.characters }
+        let everything = pools.flatMap { $0 }
+        guard !everything.isEmpty else { return }
+        // At least one of each chosen set, then fill and shuffle.
+        var password = pools.compactMap { $0.randomElement() }
+        while password.count < length {
+            password.append(everything[Int.random(in: 0..<everything.count)])
+        }
+        password.shuffle()
+        onPassword?(String(password))
+    }
+
+    private func updateLength() {
+        lengthLabel.text = "Length \(length)"
     }
 }
 
