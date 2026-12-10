@@ -2,8 +2,8 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// The AutoFill picker (owner decisions, docs/ios-app.md): logins for this site first, then
-/// every login, with search. Tapping a row fills it. Each row also has copy-username on the
-/// left and copy-password and edit on the right; copying keeps the sheet open and says so at the top.
+/// every login, with search. Tapping a row fills it. Each row also has copy-username and
+/// copy-password on the left and edit on the right; copying keeps the sheet open and says so at the top.
 final class CredentialListViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating {
     enum Mode {
         case password
@@ -273,7 +273,8 @@ final class CredentialListViewController: UIViewController, UITableViewDataSourc
     }
 }
 
-/// Copy-username icon | name + username | copy-password icon | edit icon.
+/// Copy username, copy password | name + username | edit icon. The copy buttons wear the web
+/// list's icons and captions (resources/js/components/vault/ItemRow.vue).
 final class CredentialCell: UITableViewCell {
     static let reuseId = "CredentialCell"
 
@@ -290,11 +291,11 @@ final class CredentialCell: UITableViewCell {
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
 
-        usernameButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+        usernameButton.configuration = Self.captioned("Username", icon: "doc.on.doc")
         usernameButton.accessibilityLabel = "Copy username"
         usernameButton.addAction(UIAction { [weak self] _ in self?.onCopyUsername?() }, for: .primaryActionTriggered)
 
-        passwordButton.setImage(UIImage(systemName: "doc.on.doc"), for: .normal)
+        passwordButton.configuration = Self.captioned("Password", icon: "key")
         passwordButton.accessibilityLabel = "Copy password"
         passwordButton.addAction(UIAction { [weak self] _ in self?.onCopyPassword?() }, for: .primaryActionTriggered)
 
@@ -310,16 +311,17 @@ final class CredentialCell: UITableViewCell {
         labels.axis = .vertical
         labels.spacing = 2
 
-        let row = UIStackView(arrangedSubviews: [usernameButton, labels, passwordButton, editButton])
+        let row = UIStackView(arrangedSubviews: [usernameButton, passwordButton, labels, editButton])
         row.axis = .horizontal
         row.spacing = 8
+        row.setCustomSpacing(0, after: usernameButton)
         row.alignment = .center
         row.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(row)
 
         for button in [usernameButton, passwordButton, editButton] {
             button.setContentHuggingPriority(.required, for: .horizontal)
-            button.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            button.widthAnchor.constraint(equalToConstant: button === editButton ? 44 : 54).isActive = true
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true
         }
 
@@ -333,6 +335,18 @@ final class CredentialCell: UITableViewCell {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not used")
+    }
+
+    private static func captioned(_ caption: String, icon: String) -> UIButton.Configuration {
+        var style = UIButton.Configuration.plain()
+        style.image = UIImage(systemName: icon)
+        style.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 16)
+        style.imagePlacement = .top
+        style.imagePadding = 3
+        style.contentInsets = .zero
+        style.titleLineBreakMode = .byTruncatingTail
+        style.attributedTitle = AttributedString(caption, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 10)]))
+        return style
     }
 
     func configure(with identity: VaultIdentity) {
