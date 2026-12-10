@@ -78,7 +78,7 @@ class StoreItemRequest extends FormRequest
     /**
      * Accept a pasted otpauth:// URI and reduce it to its secret param.
      */
-    private static function normaliseTotp(string $secret): string
+    public static function normaliseTotp(string $secret): string
     {
         if (Str::startsWith($secret, 'otpauth://')) {
             parse_str((string) parse_url($secret, PHP_URL_QUERY), $query);

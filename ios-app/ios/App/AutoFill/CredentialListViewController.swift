@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 /// The AutoFill picker (owner decisions, docs/ios-app.md): logins for this site first, then
 /// every login, with search. Tapping a row fills it. Each row also has copy-username on the
-/// left and copy-password on the right; copying keeps the sheet open and says so at the top.
+/// left and copy-password and edit on the right; copying keeps the sheet open and says so at the top.
 final class CredentialListViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating {
     enum Mode {
         case password
@@ -158,6 +158,21 @@ final class CredentialListViewController: UIViewController, UITableViewDataSourc
         emptyLabel.isHidden = false
     }
 
+    // MARK: - Edit
+
+    private func edit(_ identity: VaultIdentity) {
+        let editor = EditLoginViewController(id: identity.id, name: identity.name)
+        editor.onSaved = { [weak self] in
+            guard let self = self else { return }
+            self.navigationController?.popViewController(animated: true)
+            self.showToast("Saved")
+            self.load()
+            // A changed username or site also changes what the QuickType bar offers.
+            IdentitySync.refreshQuietly()
+        }
+        navigationController?.pushViewController(editor, animated: true)
+    }
+
     // MARK: - Fill and copy
 
     private func pick(_ identity: VaultIdentity) {
@@ -236,6 +251,7 @@ final class CredentialListViewController: UIViewController, UITableViewDataSourc
         cell.configure(with: identity)
         cell.onCopyUsername = { [weak self] in self?.copyUsername(identity) }
         cell.onCopyPassword = { [weak self] in self?.copyPassword(identity) }
+        cell.onEdit = { [weak self] in self?.edit(identity) }
         return cell
     }
 
@@ -249,15 +265,17 @@ final class CredentialListViewController: UIViewController, UITableViewDataSourc
     }
 }
 
-/// Copy-username icon | name + username | copy-password icon.
+/// Copy-username icon | name + username | copy-password icon | edit icon.
 final class CredentialCell: UITableViewCell {
     static let reuseId = "CredentialCell"
 
     var onCopyUsername: (() -> Void)?
     var onCopyPassword: (() -> Void)?
+    var onEdit: (() -> Void)?
 
     private let usernameButton = UIButton(type: .system)
     private let passwordButton = UIButton(type: .system)
+    private let editButton = UIButton(type: .system)
     private let nameLabel = UILabel()
     private let detailLabel = UILabel()
 
@@ -272,6 +290,10 @@ final class CredentialCell: UITableViewCell {
         passwordButton.accessibilityLabel = "Copy password"
         passwordButton.addAction(UIAction { [weak self] _ in self?.onCopyPassword?() }, for: .primaryActionTriggered)
 
+        editButton.setImage(UIImage(systemName: "square.and.pencil"), for: .normal)
+        editButton.accessibilityLabel = "Edit"
+        editButton.addAction(UIAction { [weak self] _ in self?.onEdit?() }, for: .primaryActionTriggered)
+
         nameLabel.font = .preferredFont(forTextStyle: .body)
         detailLabel.font = .preferredFont(forTextStyle: .footnote)
         detailLabel.textColor = .secondaryLabel
@@ -280,14 +302,14 @@ final class CredentialCell: UITableViewCell {
         labels.axis = .vertical
         labels.spacing = 2
 
-        let row = UIStackView(arrangedSubviews: [usernameButton, labels, passwordButton])
+        let row = UIStackView(arrangedSubviews: [usernameButton, labels, passwordButton, editButton])
         row.axis = .horizontal
-        row.spacing = 12
+        row.spacing = 8
         row.alignment = .center
         row.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(row)
 
-        for button in [usernameButton, passwordButton] {
+        for button in [usernameButton, passwordButton, editButton] {
             button.setContentHuggingPriority(.required, for: .horizontal)
             button.widthAnchor.constraint(equalToConstant: 44).isActive = true
             button.heightAnchor.constraint(equalToConstant: 44).isActive = true

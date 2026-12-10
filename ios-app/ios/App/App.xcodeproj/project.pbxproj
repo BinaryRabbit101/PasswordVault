@@ -27,6 +27,7 @@
 		C0A100000000000000000304 /* IdentitySync.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000104 /* IdentitySync.swift */; };
 		C0A100000000000000000307 /* CredentialProviderViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000107 /* CredentialProviderViewController.swift */; };
 		C0A100000000000000000308 /* CredentialListViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000108 /* CredentialListViewController.swift */; };
+		C0A10000000000000000030E /* EditLoginViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A10000000000000000010E /* EditLoginViewController.swift */; };
 		C0A10000000000000000040D /* AutoFill.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C0A10000000000000000010B /* AutoFill.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -49,6 +50,7 @@
 		C0A100000000000000000105 /* CorgiVaultPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CorgiVaultPlugin.swift; sourceTree = "<group>"; };
 		C0A100000000000000000107 /* CredentialProviderViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialProviderViewController.swift; sourceTree = "<group>"; };
 		C0A100000000000000000108 /* CredentialListViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialListViewController.swift; sourceTree = "<group>"; };
+		C0A10000000000000000010E /* EditLoginViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditLoginViewController.swift; sourceTree = "<group>"; };
 		C0A100000000000000000106 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		C0A10000000000000000010A /* AutoFill.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AutoFill.entitlements; sourceTree = "<group>"; };
 		C0A100000000000000000109 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -152,6 +154,7 @@
 			children = (
 				C0A100000000000000000107 /* CredentialProviderViewController.swift */,
 				C0A100000000000000000108 /* CredentialListViewController.swift */,
+				C0A10000000000000000010E /* EditLoginViewController.swift */,
 				C0A100000000000000000109 /* Info.plist */,
 				C0A10000000000000000010A /* AutoFill.entitlements */,
 			);
@@ -290,6 +293,7 @@
 				C0A100000000000000000304 /* IdentitySync.swift in Sources */,
 				C0A100000000000000000307 /* CredentialProviderViewController.swift in Sources */,
 				C0A100000000000000000308 /* CredentialListViewController.swift in Sources */,
+				C0A10000000000000000030E /* EditLoginViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

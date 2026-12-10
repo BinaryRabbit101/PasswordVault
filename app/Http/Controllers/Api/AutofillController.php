@@ -3,19 +3,26 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Vault\StoreItemRequest;
+use App\Http\Requests\Vault\UpdateAutofillItemRequest;
 use App\Models\Item;
+use App\Models\ItemField;
 use App\Models\User;
 use App\Models\Vault;
 use App\Support\Domain;
 use App\Support\FieldRoles;
 use App\Support\Totp;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
- * The Corgi Vault AutoFill extension's three calls (docs/ios-app.md). Every
- * call is scoped to the key owner's vaults. Only `show` ever returns a
+ * The Corgi Vault AutoFill extension's calls (docs/ios-app.md). Every call is
+ * scoped to the key owner's vaults. Only `show` and `edit` ever return a
  * password; the list and search feed iOS's identity store and the picker.
  */
 class AutofillController extends Controller
@@ -84,6 +91,82 @@ class AutofillController extends Controller
             'totp' => $code,
             'totp_expires_in' => $code !== null ? 30 - (time() % 30) : null,
         ]);
+    }
+
+    /** Everything the picker's edit screen shows: the name and every field. */
+    public function edit(Request $request, int $item): JsonResponse
+    {
+        $found = $this->visibleItems($this->owner($request))->with('fields')->find($item);
+
+        if (! $found instanceof Item) {
+            return response()->json(['message' => 'Not found.'], 404);
+        }
+
+        return $this->json([
+            'id' => $found->id,
+            'name' => $found->name,
+            'fields' => $found->fields->map(fn (ItemField $field) => $field->only(['id', 'label', 'type', 'value']))->values(),
+        ]);
+    }
+
+    /**
+     * Save an edit from the picker. Only the name and field values sent
+     * change; the previous values stay in each field's history.
+     */
+    public function update(UpdateAutofillItemRequest $request, int $item): JsonResponse
+    {
+        $owner = $this->owner($request);
+        $found = $this->visibleItems($owner)->with('fields')->find($item);
+
+        if (! $found instanceof Item) {
+            return response()->json(['message' => 'Not found.'], 404);
+        }
+
+        // So the other members of a shared vault hear who changed it.
+        Auth::setUser($owner);
+
+        $data = $request->validated();
+        $values = collect(array_column($data['fields'] ?? [], 'value', 'id'));
+
+        if ($values->keys()->diff($found->fields->modelKeys())->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'fields' => __('This login changed since you opened it. Open it again.'),
+            ]);
+        }
+
+        $rows = $found->fields->map(function (ItemField $field) use ($values): array {
+            $value = $values->has($field->id) ? $values->get($field->id) : $field->value;
+
+            if ($field->type === 'totp' && $values->has($field->id) && is_string($value) && $value !== '') {
+                $value = StoreItemRequest::normaliseTotp($value);
+
+                if (! preg_match('/^[A-Z2-7]+=*$/', $value)) {
+                    throw ValidationException::withMessages([
+                        'fields' => __('A one-time code needs a base32 secret or an otpauth:// link.'),
+                    ]);
+                }
+            }
+
+            return [...$field->only(['id', 'label', 'type', 'autofill']), 'value' => $value];
+        })->all();
+
+        try {
+            DB::transaction(function () use ($found, $data, $rows): void {
+                $found->name = $data['name'] ?? $found->name;
+
+                if ($found->syncFields($rows)) {
+                    $found->updated_at = now();
+                }
+
+                $found->save();
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages([
+                'name' => __('An identical item already exists in this vault.'),
+            ]);
+        }
+
+        return $this->json($this->identity($found));
     }
 
     private function owner(Request $request): User

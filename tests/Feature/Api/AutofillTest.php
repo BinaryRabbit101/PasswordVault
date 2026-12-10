@@ -1,9 +1,12 @@
 <?php
 
+use App\Models\Folder;
 use App\Models\Item;
 use App\Models\User;
 use App\Models\Vault;
+use App\Notifications\SharedItemChangedNotification;
 use App\Support\Totp;
+use Illuminate\Support\Facades\Notification;
 
 function autofillUser(string $char): array
 {
@@ -143,4 +146,80 @@ test('another account\'s credential is not found', function () {
     $this->getJson("/api/autofill/items/{$item->id}", $headers)
         ->assertNotFound()
         ->assertDontSee('secret');
+});
+
+test('the edit screen gets every field, for members only', function () {
+    [$user, $headers] = autofillUser('i');
+    $item = Item::factory()->login(url: 'https://example.com', username: 'jane', password: 'hunter2')->create(['vault_id' => $user->personalVault()->id]);
+
+    $this->getJson("/api/autofill/items/{$item->id}/edit")->assertUnauthorized();
+    $this->getJson("/api/autofill/items/{$item->id}/edit", $headers)
+        ->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')
+        ->assertJsonCount(3, 'fields')
+        ->assertJsonPath('fields.1.value', 'hunter2');
+
+    [, $otherHeaders] = autofillUser('j');
+    $this->getJson("/api/autofill/items/{$item->id}/edit", $otherHeaders)->assertNotFound();
+    $this->putJson("/api/autofill/items/{$item->id}", ['name' => 'Stolen'], $otherHeaders)->assertNotFound();
+    $this->putJson("/api/autofill/items/{$item->id}", ['name' => 'Stolen'])->assertUnauthorized();
+    expect($item->fresh()->name)->not->toBe('Stolen');
+});
+
+test('saving an edit changes only what was sent and keeps history', function () {
+    [$user, $headers] = autofillUser('k');
+    $vault = $user->personalVault();
+    $folder = Folder::create(['vault_id' => $vault->id, 'name' => 'Work']);
+    $item = Item::factory()->login(url: 'https://example.com', username: 'jane', password: 'hunter2', notes: 'keep me')->create([
+        'vault_id' => $vault->id, 'name' => 'Example', 'folder_id' => $folder->id, 'favorite' => true,
+    ]);
+    $field = $item->fields()->where('type', 'password')->firstOrFail();
+    $username = $item->fields()->where('label', 'Username')->firstOrFail();
+
+    $this->putJson("/api/autofill/items/{$item->id}", [
+        'name' => 'Renamed',
+        'fields' => [['id' => $field->id, 'value' => 'newpass'], ['id' => $username->id, 'value' => 'janet']],
+    ], $headers)
+        ->assertOk()
+        ->assertJsonPath('name', 'Renamed')
+        ->assertJsonPath('username', 'janet')
+        ->assertJsonMissingPath('password');
+
+    $item = $item->fresh();
+    expect($item->loginPassword())->toBe('newpass')
+        ->and($item->username)->toBe('janet')
+        ->and($item->folder_id)->toBe($folder->id)
+        ->and($item->favorite)->toBeTrue()
+        ->and($item->fields()->count())->toBe(4)
+        ->and($field->fresh()->histories()->first()->value)->toBe('hunter2');
+});
+
+test('a bad edit is refused and changes nothing', function () {
+    [$user, $headers] = autofillUser('l');
+    $vault = $user->personalVault()->id;
+    $item = Item::factory()->login(username: 'jane', password: 'p', totp: 'JBSWY3DPEHPK3PXP')->create(['vault_id' => $vault, 'name' => 'One']);
+    $other = Item::factory()->login(username: 'jane', password: 'q')->create(['vault_id' => $vault, 'name' => 'Two']);
+    $uri = "/api/autofill/items/{$item->id}";
+    $totp = $item->fields()->where('type', 'totp')->firstOrFail();
+
+    $this->putJson($uri, ['name' => ''], $headers)->assertUnprocessable();
+    $this->putJson($uri, ['fields' => [['id' => $other->fields()->firstOrFail()->id, 'value' => 'x']]], $headers)->assertUnprocessable();
+    $this->putJson($uri, ['fields' => [['id' => $totp->id, 'value' => 'not base32!']]], $headers)->assertUnprocessable();
+    $this->putJson($uri, ['name' => 'Two'], $headers)->assertUnprocessable()->assertJsonPath('message', 'An identical item already exists in this vault.');
+
+    expect($item->fresh()->name)->toBe('One')->and($item->fresh()->totpSecret())->toBe('JBSWY3DPEHPK3PXP');
+});
+
+test('editing a shared login tells the other members', function () {
+    Notification::fake();
+    [$user, $headers] = autofillUser('m');
+    $other = User::factory()->create();
+    $shared = Vault::factory()->shared()->create(['created_by' => $user->id]);
+    $shared->users()->attach([$user->id, $other->id]);
+    $item = Item::factory()->login(username: 'jane', password: 'p')->create(['vault_id' => $shared->id]);
+
+    $this->putJson("/api/autofill/items/{$item->id}", ['name' => 'Renamed'], $headers)->assertOk();
+
+    Notification::assertSentTo($other, SharedItemChangedNotification::class);
+    Notification::assertNotSentTo($user, SharedItemChangedNotification::class);
 });

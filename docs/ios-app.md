@@ -10,7 +10,7 @@ Owner decisions, made top-down on 2026-12-01:
 | Who | Owner + Emily, each on their own account (Emily registers as Co-Owner). Emily's Apple ID: owner will send it later. |
 | Name | **Corgi Vault** (under the icon and in Settings → General → AutoFill & Passwords). |
 | Distribution | TestFlight **internal testers only** — never App Store, no Beta App Review. Builds expire after 90 days → reminder to rebuild. |
-| The picker's list | Tapping a row fills it. Each row also has **copy-username on the left edge and copy-password on the right edge** (the web app's quick-copy icon). Copying keeps the sheet open and shows a one-line "Password copied" **at the top** of the sheet. The clipboard is local-only (no Handoff) and expires after 30 s, like the web's clipboard clear. Copy-password fetches the password live; the list never carries passwords. |
+| The picker's list | Tapping a row fills it. Each row also has **copy-username on the left edge and copy-password on the right edge** (the web app's quick-copy icon). Copying keeps the sheet open and shows a one-line "Password copied" **at the top** of the sheet. The clipboard is local-only (no Handoff) and expires after 30 s, like the web's clipboard clear. Copy-password fetches the password live; the list never carries passwords. A **pencil** at the far right (2026-12-10) edits that login inside the sheet: name and field values, then back to the list. Adding or removing fields is done in the app. |
 | Set up codes in | Scanning a 2FA setup QR code or tapping an `otpauth://` link opens Corgi Vault. It lists the vault logins for that site (issuer / label domain, same registrable-domain match as AutoFill search); tapping one adds the code to it. No match, or **New item**: a new item opens prefilled (name = issuer, username = account, website if the issuer is a domain, one-time code). Owner saves. Time-based codes only; `otpauth-migration://` (Google Authenticator export, a protobuf blob) is not handled. |
 
 ## Shape
@@ -33,7 +33,7 @@ Owner decisions, made top-down on 2026-12-01:
 | Bundle IDs | app `com.thecorgisquad.corgivault`, extension `com.thecorgisquad.corgivault.autofill`. Never change once a build reaches TestFlight. iPhone only, portrait, iOS 17+. |
 | Native plugin | `ios-app/ios/App/App/CorgiVaultPlugin.swift` (`CorgiVault.saveKey / status / forgetKey`), registered by `AppViewController`. |
 | Shared code (both targets) | `ios-app/ios/App/Shared/`: `VaultConfig` (host, 30 s clipboard), `KeyStore` (Keychain), `VaultAPI`, `IdentitySync`. |
-| Extension | `ios-app/ios/App/AutoFill/`: `CredentialProviderViewController` + `CredentialListViewController`. |
+| Extension | `ios-app/ios/App/AutoFill/`: `CredentialProviderViewController` + `CredentialListViewController` + `EditLoginViewController`. |
 | Cloud build | `codemagic.yaml` → `ios-testflight`, started by hand. |
 | Server API | `routes/api.php` → `api.autofill.*`, `App\Http\Controllers\Api\AutofillController`, auth by `App\Http\Middleware\AuthenticateApiToken`. |
 
@@ -70,9 +70,11 @@ means tapping **Use on this iPhone** again.
 |---|---|
 | `GET /api/autofill/identities` | `{identities: [{id, name, username, urls[], domains[], has_password, has_totp}]}` — never a password or TOTP secret |
 | `GET /api/autofill/search?url[]=…&domain[]=…` | `{matches: [...same shape]}`, items sharing a registrable domain with any given site |
-| `GET /api/autofill/items/{id}` | `{id, name, username, password, totp, totp_expires_in}` — the only call with a password |
+| `GET /api/autofill/items/{id}` | `{id, name, username, password, totp, totp_expires_in}` |
+| `GET /api/autofill/items/{id}/edit` | `{id, name, fields: [{id, label, type, value}]}` — every field, secrets included, for the picker's edit screen |
+| `PUT /api/autofill/items/{id}` | Body `{name?, fields?: [{id, value}]}`. Changes only what is sent (old values go to the field's history); returns the login's identity. So a device key can now change logins, not just read them. |
 
-All three are throttled (60/min), scoped to the vaults the key's owner belongs to, sent
+All are throttled (60/min), scoped to the vaults the key's owner belongs to, sent
 `Cache-Control: no-store`, and only reachable from `ALLOWED_CIDRS` (Tailscale) like the rest
 of the site. The fill key does not unlock them.
 

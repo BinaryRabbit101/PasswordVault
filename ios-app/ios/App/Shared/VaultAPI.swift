@@ -20,10 +20,25 @@ struct VaultCredential: Decodable {
     let totp: String?
 }
 
+/// Everything the edit screen shows: the name and every field, secrets included.
+struct VaultEditableLogin: Decodable {
+    struct Field: Decodable {
+        let id: Int
+        let label: String
+        let type: String
+        let value: String?
+    }
+
+    let id: Int
+    let name: String
+    let fields: [Field]
+}
+
 enum VaultError: LocalizedError {
     case noKey
     case badKey
     case notFound
+    case refused(String)
     case server(Int)
     case unreachable(String)
 
@@ -35,6 +50,8 @@ enum VaultError: LocalizedError {
             return "The vault didn't accept this iPhone's key. Open Corgi Vault, go to Settings → Phone and tap Use on this iPhone again."
         case .notFound:
             return "That login isn't in the vault any more."
+        case .refused(let reason):
+            return reason
         case .server(let status):
             return "The vault answered with an error (\(status))."
         case .unreachable(let detail):
@@ -43,9 +60,10 @@ enum VaultError: LocalizedError {
     }
 }
 
-/// The three AutoFill calls (routes/api.php → api.autofill.*), authenticated with the
+/// The AutoFill calls (routes/api.php → api.autofill.*), authenticated with the
 /// device key as `X-Api-Token`.
 enum VaultAPI {
+    private struct ErrorBody: Decodable { let message: String? }
     private struct IdentityList: Decodable { let identities: [VaultIdentity] }
     private struct MatchList: Decodable { let matches: [VaultIdentity] }
 
@@ -80,7 +98,32 @@ enum VaultAPI {
         try await get("api/autofill/items/\(id)")
     }
 
+    static func editable(id: Int) async throws -> VaultEditableLogin {
+        try await get("api/autofill/items/\(id)/edit")
+    }
+
+    /// Saves only what changed: the name (if given) and new values by field id.
+    static func save(id: Int, name: String?, values: [Int: String]) async throws {
+        var body: [String: Any] = [:]
+        if let name = name { body["name"] = name }
+        if !values.isEmpty {
+            body["fields"] = values.map { ["id": $0.key, "value": $0.value] as [String: Any] }
+        }
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let _: VaultIdentity = try await send("api/autofill/items/\(id)", method: "PUT", body: data)
+    }
+
     private static func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], key: String? = nil) async throws -> T {
+        try await send(path, query: query, key: key)
+    }
+
+    private static func send<T: Decodable>(
+        _ path: String,
+        method: String = "GET",
+        query: [URLQueryItem] = [],
+        body: Data? = nil,
+        key: String? = nil
+    ) async throws -> T {
         guard let key = key ?? KeyStore.read() else { throw VaultError.noKey }
 
         var components = URLComponents(url: VaultConfig.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
@@ -89,6 +132,11 @@ enum VaultAPI {
         var request = URLRequest(url: components.url!)
         request.setValue(key, forHTTPHeaderField: "X-Api-Token")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpMethod = method
+        if let body = body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
 
         let data: Data
         let response: URLResponse
@@ -106,6 +154,9 @@ enum VaultAPI {
             throw VaultError.badKey
         case 404:
             throw VaultError.notFound
+        case 422:
+            let reason = (try? decoder.decode(ErrorBody.self, from: data))?.message
+            throw VaultError.refused(reason ?? "The vault didn't accept that.")
         default:
             throw VaultError.server(status)
         }

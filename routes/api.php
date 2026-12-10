@@ -18,4 +18,6 @@ Route::prefix('autofill')
         Route::get('identities', [AutofillController::class, 'identities'])->name('identities');
         Route::get('search', [AutofillController::class, 'search'])->name('search');
         Route::get('items/{item}', [AutofillController::class, 'show'])->whereNumber('item')->name('show');
+        Route::get('items/{item}/edit', [AutofillController::class, 'edit'])->whereNumber('item')->name('edit');
+        Route::put('items/{item}', [AutofillController::class, 'update'])->whereNumber('item')->name('update');
     });
